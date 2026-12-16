@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Hand photo wall</title>
+<title>Interactive Photo Collage</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Quicksand:wght@400;500;600&display=swap" rel="stylesheet">
 <style>
@@ -99,13 +99,13 @@ body {
 
 
 /* =========================================================
-   3. HIDDEN TOOLS (press D to show them while you test)
+   3. TOOLBAR (always visible) + debug readout (press D to show)
    ========================================================= */
-#toolbar, #debug { display: none; }
-body.dev #toolbar, body.dev #debug { display: flex; }
+#debug { display: none; }
+body.dev #debug { display: block; }
 #toolbar {
   position: fixed; z-index: 10; top: 12px; right: 12px;
-  flex-wrap: wrap; gap: 6px; justify-content: flex-end;
+  display: flex; flex-wrap: wrap; gap: 6px; justify-content: flex-end;
 }
 #toolbar button {
   font: 500 13px "Quicksand", sans-serif; color: #2b3f63;
@@ -139,9 +139,9 @@ body.dev #toolbar, body.dev #debug { display: flex; }
   <span class="badge" id="badge">1.00</span>
 </div>
 
-<!-- Only you see these: press D on the keyboard to show/hide them -->
+<!-- Buttons (always visible). Press D on the keyboard to show/hide the debug readout. -->
 <div id="toolbar">
-  <button id="btnCam">Stop camera</button>
+  <button id="btnCam">Start camera</button>
   <button id="btnSkel">Show hand dots</button>
   <button id="btnNext">Next batch</button>
 </div>
@@ -172,7 +172,9 @@ const CFG = {
   openAbove: 1.65,   // "openness" above this = open hand
   cooldownMs: 700,   // minimum gap between two new batches
   handLostMs: 800,   // how long without seeing a hand before it counts as gone
-  parallaxX: 70,     // how far photos slide sideways with your hand (px)
+  spinTurns: 0.75,   // moving your hand across the whole camera width turns the circle this much
+                     //   (1 = one full lap). Right = clockwise, left = anticlockwise.
+  parallaxX: 25,     // how far photos slide sideways with your hand (px)
   parallaxY: 45,     // ...and up/down
   drift: 8,          // gentle floating movement (px)
   smooth: 0.12,      // 0–1, how quickly photos chase their target (higher = snappier)
@@ -265,13 +267,15 @@ function camRect() { return camCard.getBoundingClientRect(); }
 
 // Where spot number i (0–7) sits on screen: an oval around the camera,
 // sized so photos clear the camera but stay on screen.
-function slotPos(i, n, W, H, r, pw, ph) {
+function slotPos(i, n, W, H, r, pw, ph, spin) {
   const cx = r.left + r.width / 2, cy = r.top + r.height / 2;
   let rx = (r.width / 2 + pw / 2 + 30) * 1.35;
   let ry = r.height / 2 + ph / 2 + 24;
   rx = Math.min(rx, W / 2 - pw / 2 - 12);
   ry = Math.min(ry, H / 2 - ph / 2 - 12);
-  const ang = -Math.PI / 2 + (i / n) * Math.PI * 2 + Math.PI / n; // evenly spaced, none straight above/below
+  // evenly spaced, none straight above/below, plus the current spin.
+  // (On screens, y points DOWN, so a bigger angle goes clockwise.)
+  const ang = -Math.PI / 2 + (i / n) * Math.PI * 2 + Math.PI / n + spin;
   return { x: cx + Math.cos(ang) * rx, y: cy + Math.sin(ang) * ry };
 }
 
@@ -458,6 +462,7 @@ addEventListener("keydown", (e) => {
 // Animation loop: runs ~60 times a second
 // =========================================================
 let zoom = 1, follow = 0, gather = 0, lastT = performance.now();
+let spin = 0, spinTarget = 0, prevNx = null;   // circle rotation (radians)
 
 function frame(now) {
   const dt = Math.min(50, now - lastT); lastT = now;
@@ -470,6 +475,19 @@ function frame(now) {
 
   follow = lerp(follow, handHere ? 1 : 0, k * 0.5);              // photos lean with your hand
   gather = lerp(gather, handHere && hand.closed ? 1 : 0, k);     // pulled toward your fist
+  // Spin: each frame, see how far the hand moved sideways since last frame,
+  // and turn the circle by that amount (right → clockwise).
+  if (handHere) {
+    if (prevNx !== null) {
+      const dx = hand.nx - prevNx;
+      if (Math.abs(dx) < 0.2) spinTarget += dx * CFG.spinTurns * Math.PI * 2; // ignore big jumps (hand re-appearing)
+    }
+    prevNx = hand.nx;
+  } else {
+    prevNx = null;   // hand gone: forget its last position so it doesn't jump when it comes back
+  }
+  spin = lerp(spin, spinTarget, k);
+
   const zoomTarget = camActive && handHere ? 0.95 + clamp((hand.size - 0.1) / 0.2) * 0.15 : 1;
   zoom = lerp(zoom, zoomTarget, k * 0.5);
   layer.style.transform = `scale(${zoom})`;
@@ -481,7 +499,7 @@ function frame(now) {
   // current batch: sit in its circle spot, lean with the hand, pull in on a fist
   photos.forEach((p) => {
     if (now < p.delay) return;                 // waiting its turn to pop out
-    const s = slotPos(p.slot, CFG.perBatch, W, H, r, pw, ph);
+    const s = slotPos(p.slot, CFG.perBatch, W, H, r, pw, ph, spin);
     let x = s.x + Math.sin(t * p.sp + p.ph) * CFG.drift;
     let y = s.y + Math.cos(t * p.sp * 0.8 + p.ph) * CFG.drift;
     x += (hand.nx - 0.5) * p.depth * CFG.parallaxX * follow;
