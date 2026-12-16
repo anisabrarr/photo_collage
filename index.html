@@ -99,7 +99,7 @@ body {
 
 
 /* =========================================================
-   3. LITTLE UI: toolbar, debug readout, hint
+   3. LITTLE UI: toolbar, debug readout
    ========================================================= */
 #toolbar {
   position: fixed; z-index: 10; top: 12px; right: 12px;
@@ -118,11 +118,6 @@ body {
   position: fixed; z-index: 10; left: 50%; bottom: 14px; transform: translateX(-50%);
   font-size: 12px; padding: 5px 12px; border-radius: 999px;
   background: rgba(255,255,255,.55); white-space: nowrap;
-}
-#hint {
-  position: fixed; z-index: 10; left: 12px; top: 12px; max-width: 300px;
-  font-size: 13px; line-height: 1.4; padding: 10px 12px; border-radius: 10px;
-  background: rgba(255,255,255,.55); transition: opacity .4s;
 }
 #drop {
   position: fixed; inset: 0; z-index: 20; display: none; place-items: center;
@@ -158,13 +153,6 @@ body {
 </div>
 <input id="file" type="file" accept="image/*" multiple hidden>
 
-<div id="hint">
-  <b>How to use</b><br>
-  ✋ Move your hand → photos drift with it<br>
-  ✊ then ✋ Close your hand, then open it → new photos pop out<br>
-  👋 Take your hand away → photos settle into neat columns<br>
-  No camera? Move the mouse; click and release to pop photos. Space bar also pops photos.
-</div>
 <div id="debug">loading…</div>
 <div id="drop">Drop photos here</div>
 
@@ -545,7 +533,6 @@ function toggleSkeleton() {
 function toggleUI() {
   $("#toolbar").classList.toggle("hidden");
   const hidden = $("#toolbar").classList.contains("hidden");
-  $("#hint").style.opacity = hidden ? 0 : 1;
   debugEl.style.opacity = hidden ? 0 : 1;
 }
 
