@@ -119,6 +119,50 @@ body.dev #debug { display: block; }
   background: rgba(255,255,255,.55); white-space: nowrap;
 }
 #camInner { cursor: pointer; }
+
+/* =========================================================
+   4. HAND CURSOR, HOVER GLOW, MEMORY CARD
+   ========================================================= */
+.ph { cursor: pointer; transition: box-shadow .2s; }
+.ph.hot { box-shadow: 0 0 0 3px #ffd27f, 0 0 30px 6px rgba(255,210,127,.7), 0 14px 30px rgba(20,40,80,.35); }
+
+/* the glowing dot that follows your index finger */
+#cursor {
+  position: fixed; z-index: 30; left: 0; top: 0;
+  width: 30px; height: 30px; margin: -15px 0 0 -15px; border-radius: 50%;
+  border: 3px solid #fff; background: rgba(255,255,255,.25);
+  box-shadow: 0 0 14px rgba(140,190,255,.9);
+  pointer-events: none; opacity: 0; transition: opacity .2s, transform .12s, border-color .2s;
+}
+#cursor.on { opacity: 1; }
+#cursor.hot { border-color: #ffd27f; box-shadow: 0 0 18px rgba(255,210,127,.95); }
+#cursor.pinch { transform: scale(.55); background: #fff; }
+#cursorLabel {
+  position: absolute; left: 50%; top: 36px; transform: translateX(-50%);
+  white-space: nowrap; font-size: 12px; font-weight: 600; color: #2b3f63;
+  background: rgba(255,255,255,.85); padding: 3px 9px; border-radius: 999px;
+  opacity: 0; transition: opacity .2s;
+}
+#cursor.hot #cursorLabel { opacity: 1; }
+
+/* the memory card that opens when you pinch/click a photo */
+#memory {
+  position: fixed; inset: 0; z-index: 20; display: grid; place-items: center; padding: 20px;
+  background: rgba(20,35,70,.45); backdrop-filter: blur(6px);
+  opacity: 0; pointer-events: none; transition: opacity .3s;
+}
+#memory.open { opacity: 1; pointer-events: auto; }
+#memory .card {
+  width: min(460px, 92vw); max-height: 90vh; overflow: auto;
+  background: #fff; padding: 14px 14px 22px; border-radius: 6px;
+  box-shadow: 0 30px 70px rgba(10,20,50,.5);
+  transform: scale(.85) rotate(-2deg); transition: transform .35s cubic-bezier(.2,1.4,.4,1);
+}
+#memory.open .card { transform: scale(1) rotate(-1deg); }
+#memory img { display: block; width: 100%; max-height: 55vh; object-fit: cover; border-radius: 3px; }
+#memDate { margin: 14px 4px 4px; font-size: 14px; font-weight: 600; color: #4f7cc0; }
+#memStory { margin: 0 4px; font-size: 17px; line-height: 1.5; color: #2b3f63; white-space: pre-line; }
+#memHint { margin: 14px 4px 0; font-size: 12px; color: #8a97ad; }
 </style>
 </head>
 <body>
@@ -147,33 +191,80 @@ body.dev #debug { display: block; }
 </div>
 <div id="debug">loading…</div>
 
+<!-- Hand cursor (follows your index finger) -->
+<div id="cursor"><span id="cursorLabel">pinch to open 💌</span></div>
+
+<!-- Memory card -->
+<div id="memory">
+  <div class="card">
+    <img id="memImg" alt="">
+    <div id="memDate"></div>
+    <p id="memStory"></p>
+    <div id="memHint">Pinch or click anywhere to close</div>
+  </div>
+</div>
+
 <script type="module">
 // =========================================================
-// YOUR PHOTOS
-// 1. Make a folder called "photos" next to index.html
-// 2. Put your pictures in it (JPG or PNG)
-// 3. List their file names below, in the order you want them shown.
+// YOUR PHOTOS + THEIR MEMORIES
+// 1. Put your pictures in the "photos" folder next to index.html (JPG or PNG)
+// 2. One entry per photo, in the order you want them shown.
 //    Every 8 photos is one batch: photos 1–8 show first, then 9–16, and so on.
-//    After the last batch it starts again from the beginning.
 //    File names must match EXACTLY, including capitals (.JPG is not .jpg).
+// 3. Fill in "date" and "story" — that's what shows when someone opens the photo.
+//    Keep the quotes! For a new line inside a story, type \n
+//    If your story has an apostrophe that's fine (it's inside double quotes),
+//    but a double quote inside the story must be written as \"
 // =========================================================
 const PHOTOS = [
-  "photos/IMG_1228.JPG", 
-  "photos/IMG_2306.JPG",
-  "photos/IMG_2453.JPG", 
-  "photos/IMG_2966.JPG", 
-  "photos/IMG_3599.JPG", 
-  "photos/IMG_3700.JPG", 
-  "photos/IMG_5536.JPG", 
-  "photos/IMG_5792.JPG", 
-  "photos/IMG_5906.JPG", 
-  "photos/IMG_7802.JPG",
-  "photos/IMG_2586.JPG", 
-  "photos/IMG_2865.JPG", 
-  "photos/IMG_4275.JPG", 
-  "photos/IMG_5373.JPG", 
-  "photos/IMG_7551.JPG", 
-  "photos/IMG_7620.JPG"
+  { src: "photos/IMG_1228.JPG",
+    date: "",
+    story: "" },
+  { src: "photos/IMG_2306.JPG",
+    date: "",
+    story: "" },
+  { src: "photos/IMG_2453.JPG",
+    date: "",
+    story: "" },
+  { src: "photos/IMG_2966.JPG",
+    date: "",
+    story: "" },
+  { src: "photos/IMG_3599.JPG",
+    date: "",
+    story: "" },
+  { src: "photos/IMG_3700.JPG",
+    date: "",
+    story: "" },
+  { src: "photos/IMG_5536.JPG",
+    date: "",
+    story: "" },
+  { src: "photos/IMG_5792.JPG",
+    date: "",
+    story: "" },
+  { src: "photos/IMG_5906.JPG",
+    date: "",
+    story: "" },
+  { src: "photos/IMG_7802.JPG",
+    date: "",
+    story: "" },
+  { src: "photos/IMG_2586.JPG",
+    date: "",
+    story: "" },
+  { src: "photos/IMG_2865.JPG",
+    date: "",
+    story: "" },
+  { src: "photos/IMG_4275.JPG",
+    date: "",
+    story: "" },
+  { src: "photos/IMG_5373.JPG",
+    date: "",
+    story: "" },
+  { src: "photos/IMG_7551.JPG",
+    date: "",
+    story: "" },
+  { src: "photos/IMG_7620.JPG",
+    date: "",
+    story: "" },
 ];
 
 // =========================================================
@@ -193,6 +284,9 @@ const CFG = {
   parallaxY: 45,     // ...and up/down
   drift: 8,          // gentle floating movement (px)
   smooth: 0.12,      // 0–1, how quickly photos chase their target (higher = snappier)
+  pinchBelow: 0.35,  // thumb–index gap (÷ palm size) below this = pinching
+  pinchRelease: 0.55,// ...above this = let go
+  reach: 0.8,        // how much of the camera picture your finger needs to cover the whole screen
 };
 
 // =========================================================
@@ -263,7 +357,11 @@ function makePlaceholder(i) {
   return c.toDataURL("image/jpeg", 0.85);
 }
 const placeholders = Array.from({ length: 16 }, (_, i) => makePlaceholder(i));
-const pool = PHOTOS.length ? PHOTOS : placeholders;
+// Each item is { src, date, story }. (Plain "photos/x.jpg" strings work too.)
+const items = PHOTOS.map((p) => (typeof p === "string" ? { src: p } : p));
+const pool = items.length ? items : placeholders.map((src, i) => ({
+  src, date: "Sample date", story: "This is where the story for photo " + (i + 1) + " goes.",
+}));
 let batchNo = 0;
 
 // The photos for batch number n (wraps around at the end of the list)
@@ -273,7 +371,7 @@ function batchSources(n) {
   return out;
 }
 // Start downloading the next batch early so it appears instantly
-function preload(n) { batchSources(n).forEach((src) => { new Image().src = src; }); }
+function preload(n) { batchSources(n).forEach((it) => { new Image().src = it.src; }); }
 
 // =========================================================
 // The circle of 8 spots
@@ -306,21 +404,21 @@ function showBatch(from) {
   const now = performance.now();
 
   // old photos: shrink into the hand and fade out
-  photos.forEach((p) => { p.leaveFrom = now; leaving.push(p); });
+  photos.forEach((p) => { p.leaveFrom = now; p.el.classList.remove("hot"); leaving.push(p); });
 
   // new photos: burst out of the hand, one after another
-  photos = batchSources(batchNo).map((src, i) => {
+  photos = batchSources(batchNo).map((item, i) => {
     const el = document.createElement("div");
     el.className = "ph";
     const img = new Image();
     img.onerror = () => { img.src = placeholders[i]; };  // missing file? show a placeholder instead of a gap
-    img.src = src;
+    img.src = item.src;
     img.draggable = false;
     el.appendChild(img);
     el.style.opacity = 0;
     layer.appendChild(el);
     return {
-      el, x: start.x, y: start.y, slot: i,
+      el, item, x: start.x, y: start.y, slot: i, hover: 0,
       rot: rand(-8, 8), depth: rand(0.5, 1), pop: 0,
       delay: now + i * 70, sp: rand(0.3, 0.6), ph: rand(0, 6.28),
     };
@@ -337,12 +435,18 @@ const hand = {
   nx: 0.5, ny: 0.5,          // palm position, 0–1 across the (mirrored) camera picture
   screen: { x: innerWidth / 2, y: innerHeight / 2 }, // palm position on the page
   openness: 2, closed: false, lastPop: 0, size: 0.18,
+  pinch: 1, pinched: false,                // thumb–index gap and whether it's pinching
+  tip: { x: innerWidth / 2, y: innerHeight / 2 },  // where the index finger points on screen
 };
+const mouse = { x: -999, y: -999 };
+let hovered = null;      // the photo under the cursor right now
+let memoryOpen = false;
 let camActive = false;
 
 // Called every time we get a new reading of the hand
 function updateGesture(openness, now) {
   hand.openness = openness;
+  if (memoryOpen) return;                                 // no new batches while a memory is open
   if (!hand.closed && openness < CFG.closeBelow) {
     hand.closed = true;                                   // made a fist → photos gather in
   } else if (hand.closed && openness > CFG.openAbove) {
@@ -352,6 +456,36 @@ function updateGesture(openness, now) {
       showBatch(hand.screen);
     }
   }
+}
+
+// Pinch = "click": opens the photo you're hovering, or closes an open memory
+function updatePinch(ratio, indexOut) {
+  hand.pinch = ratio;
+  if (!hand.pinched && ratio < CFG.pinchBelow && indexOut) {
+    hand.pinched = true;
+    if (memoryOpen) closeMemory();
+    else if (hovered) openMemory(hovered);
+  } else if (hand.pinched && ratio > CFG.pinchRelease) {
+    hand.pinched = false;
+  }
+}
+
+// =========================================================
+// Memory card
+// =========================================================
+function openMemory(p) {
+  const it = p.item;
+  $("#memImg").src = p.el.querySelector("img").src;   // same picture (or placeholder) as on screen
+  $("#memDate").textContent = it.date || "";
+  $("#memStory").textContent = it.story || "";
+  $("#memDate").style.display = it.date ? "" : "none";
+  $("#memStory").style.display = it.story ? "" : "none";
+  $("#memory").classList.add("open");
+  memoryOpen = true;
+}
+function closeMemory() {
+  $("#memory").classList.remove("open");
+  memoryOpen = false;
 }
 
 // =========================================================
@@ -449,6 +583,19 @@ function detect(now) {
   const avgTip = tips.reduce((s, i) => s + dist(lm[i], lm[0]), 0) / tips.length;
   updateGesture(avgTip / hand.size, now);
 
+  // --- the index fingertip (landmark 8) is the cursor. The middle part of the camera
+  //     picture is stretched to fill the whole screen, so you can reach every photo.
+  const tip = lm[8], m = (1 - CFG.reach) / 2;
+  hand.tip = {
+    x: clamp(((1 - tip.x) - m) / CFG.reach) * innerWidth,
+    y: clamp((tip.y - m) / CFG.reach) * innerHeight,
+  };
+
+  // --- pinch: thumb tip (4) close to index tip (8). We also check the index finger is
+  //     stretched out, so making a fist doesn't count as a pinch.
+  const indexOut = dist(lm[8], lm[0]) / hand.size > 1.25;
+  updatePinch(dist(lm[4], lm[8]) / hand.size, indexOut);
+
   if (showSkeleton) drawSkeleton(lm);
 }
 
@@ -456,20 +603,29 @@ function detect(now) {
 // Mouse fallback (works when the camera is off): click and release = new batch
 // =========================================================
 addEventListener("pointermove", (e) => {
+  mouse.x = e.clientX; mouse.y = e.clientY;
   if (camActive) return;
   hand.present = true; hand.lastSeen = performance.now();
   hand.screen = { x: e.clientX, y: e.clientY };
   hand.nx = e.clientX / innerWidth; hand.ny = e.clientY / innerHeight;
 });
 addEventListener("pointerdown", (e) => {
-  if (camActive || e.target.closest("#toolbar, #camCard")) return;
+  if (camActive || e.target.closest("#toolbar, #camCard, .ph, #memory")) return;
   updateGesture(0.5, performance.now());     // pretend: fist
 });
 addEventListener("pointerup", (e) => {
-  if (camActive || e.target.closest("#toolbar, #camCard")) return;
+  if (camActive || e.target.closest("#toolbar, #camCard, .ph, #memory")) return;
   updateGesture(2.0, performance.now());     // pretend: open hand → new batch
 });
+// clicking a photo opens it; clicking the memory card (or Esc) closes it
+layer.addEventListener("click", (e) => {
+  const el = e.target.closest(".ph");
+  const p = el && photos.find((q) => q.el === el);
+  if (p && !memoryOpen) openMemory(p);
+});
+$("#memory").addEventListener("click", closeMemory);
 addEventListener("keydown", (e) => {
+  if (e.key === "Escape") closeMemory();
   if (e.key === "d" || e.key === "D") document.body.classList.toggle("dev");
 });
 
@@ -478,7 +634,8 @@ addEventListener("keydown", (e) => {
 // =========================================================
 let zoom = 1, follow = 0, gather = 0, lastT = performance.now();
 let spin = 0, spinTarget = 0, prevNx = null;   // circle rotation (radians)
-let spinDir = 0, lastMoveAt = 0;               // locked direction: 1 clockwise, -1 anticlockwise, 0 not set
+let spinDir = 0, lastMoveAt = 0;
+const cursorPos = { x: -999, y: -999 };               // locked direction: 1 clockwise, -1 anticlockwise, 0 not set
 
 function frame(now) {
   const dt = Math.min(50, now - lastT); lastT = now;
@@ -503,7 +660,8 @@ function frame(now) {
         if (moving) {
           lastMoveAt = now;
           if (spinDir === 0) spinDir = Math.sign(dx);         // lock the direction
-          spinTarget += spinDir * Math.abs(dx) * CFG.spinTurns * Math.PI * 2;
+          // don't spin while you're pointing at a photo or reading a memory
+          if (!hovered && !memoryOpen) spinTarget += spinDir * Math.abs(dx) * CFG.spinTurns * Math.PI * 2;
         } else if (now - lastMoveAt > CFG.unlockAfterMs) {
           spinDir = 0;                                        // rested long enough: unlock
         }
@@ -524,6 +682,29 @@ function frame(now) {
   const sample = photos[0] || leaving[0];
   const pw = sample ? sample.el.offsetWidth : 130, ph = sample ? sample.el.offsetHeight : 180;
 
+  // --- cursor: your index finger (camera) or the mouse
+  const useHand = camActive && handHere;
+  const cur = useHand ? hand.tip : mouse;
+  if (useHand) { cursorPos.x = lerp(cursorPos.x, cur.x, 0.5); cursorPos.y = lerp(cursorPos.y, cur.y, 0.5); }
+  else { cursorPos.x = cur.x; cursorPos.y = cur.y; }
+
+  // --- which photo is under the cursor? (check the top-most first)
+  hovered = null;
+  if (!memoryOpen) {
+    const fully = photos.filter((p) => p.pop > 0.9).sort((a, b) => b.hover - a.hover);
+    for (const p of fully) {
+      const b = p.el.getBoundingClientRect();
+      if (cursorPos.x > b.left && cursorPos.x < b.right && cursorPos.y > b.top && cursorPos.y < b.bottom) { hovered = p; break; }
+    }
+  }
+  const cursorEl = $("#cursor");
+  cursorEl.style.left = cursorPos.x + "px";
+  cursorEl.style.top = cursorPos.y + "px";
+  cursorEl.classList.toggle("on", useHand);
+  cursorEl.classList.toggle("hot", useHand && !!hovered);
+  cursorEl.classList.toggle("pinch", useHand && hand.pinched);
+  $("#cursorLabel").textContent = useHand ? "pinch to open 💌" : "click to open 💌";
+
   // current batch: sit in its circle spot, lean with the hand, pull in on a fist
   photos.forEach((p) => {
     if (now < p.delay) return;                 // waiting its turn to pop out
@@ -537,7 +718,10 @@ function frame(now) {
     p.x = lerp(p.x, x, k);
     p.y = lerp(p.y, y, k);
     p.pop = lerp(p.pop, 1, k * 0.9);
-    const scale = p.pop * lerp(1, 0.8, gather);
+    p.hover = lerp(p.hover, p === hovered ? 1 : 0, k * 1.5);   // grow a little when hovered
+    p.el.classList.toggle("hot", p === hovered);
+    p.el.style.zIndex = p === hovered ? 50 : 10 + p.slot;
+    const scale = p.pop * lerp(1, 0.8, gather) * (1 + 0.15 * p.hover);
     p.el.style.transform = `translate(${p.x}px, ${p.y}px) translate(-50%, -50%) rotate(${p.rot}deg) scale(${scale})`;
     p.el.style.opacity = Math.min(1, p.pop * 1.5);
   });
@@ -556,8 +740,8 @@ function frame(now) {
   $("#badge").textContent = zoom.toFixed(2);
   const state = !handHere ? "no hand" : hand.closed ? "closed ✊" : "open ✋";
   debugEl.textContent =
-    `batch ${batchNo} · ${state} · openness ${hand.openness.toFixed(2)} · zoom ${Math.round(zoom * 100)}% · ` +
-    `${camActive ? "camera" : "mouse"} · ${PHOTOS.length ? PHOTOS.length + " photos" : "placeholders"}`;
+    `batch ${batchNo} · ${state} · openness ${hand.openness.toFixed(2)} · pinch ${hand.pinch.toFixed(2)}${hand.pinched ? " 🤏" : ""} · zoom ${Math.round(zoom * 100)}% · ` +
+    `${camActive ? "camera" : "mouse"} · ${items.length ? items.length + " photos" : "placeholders"}`;
 
   requestAnimationFrame(frame);
 }
