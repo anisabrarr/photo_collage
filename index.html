@@ -53,14 +53,14 @@ body {
 }
 
 /* =========================================================
-   2. THE STAGE: photo layer + webcam card + text
+   2. THE STAGE: photo layer + webcam card
    ========================================================= */
 #photos { position: fixed; inset: 0; z-index: 2; transform-origin: 50% 50%; }
 
 /* one floating polaroid */
 .ph {
   position: absolute; left: 0; top: 0;
-  width: clamp(86px, 10vw, 150px);
+  width: clamp(90px, 10.5vw, 160px);
   padding: 6px 6px 18px;
   background: #fff;
   border-radius: 3px;
@@ -73,7 +73,7 @@ body {
 #camCard {
   position: fixed; z-index: 3;
   left: 50%; top: 50%; transform: translate(-50%, -50%);
-  width: clamp(260px, 36vw, 560px);
+  width: clamp(240px, 32vw, 500px);
   aspect-ratio: 4 / 3;               /* replaced with the camera's real shape once it starts */
   padding: 8px;
   background: rgba(255,255,255,.9);
@@ -99,30 +99,26 @@ body {
 
 
 /* =========================================================
-   3. LITTLE UI: toolbar, debug readout
+   3. HIDDEN TOOLS (press D to show them while you test)
    ========================================================= */
+#toolbar, #debug { display: none; }
+body.dev #toolbar, body.dev #debug { display: flex; }
 #toolbar {
   position: fixed; z-index: 10; top: 12px; right: 12px;
-  display: flex; flex-wrap: wrap; gap: 6px; justify-content: flex-end;
-  transition: opacity .3s;
+  flex-wrap: wrap; gap: 6px; justify-content: flex-end;
 }
 #toolbar button {
-  font: 500 13px "Quicksand", sans-serif; color: #4c3b57;
+  font: 500 13px "Quicksand", sans-serif; color: #2b3f63;
   padding: 8px 12px; border: 0; border-radius: 999px; cursor: pointer;
   background: rgba(255,255,255,.65); backdrop-filter: blur(6px);
 }
 #toolbar button:hover { background: rgba(255,255,255,.9); }
-#toolbar.hidden { opacity: 0; pointer-events: none; }
-
 #debug {
   position: fixed; z-index: 10; left: 50%; bottom: 14px; transform: translateX(-50%);
   font-size: 12px; padding: 5px 12px; border-radius: 999px;
   background: rgba(255,255,255,.55); white-space: nowrap;
 }
-#drop {
-  position: fixed; inset: 0; z-index: 20; display: none; place-items: center;
-  font-size: 28px; color: #fff; background: rgba(30,60,110,.55);
-}
+#camInner { cursor: pointer; }
 </style>
 </head>
 <body>
@@ -138,37 +134,47 @@ body {
   <div id="camInner">
     <video id="cam" playsinline muted></video>
     <canvas id="overlay"></canvas>
-    <div id="camMsg">Click “Start camera” (top right)</div>
+    <div id="camMsg">Tap here to start the camera</div>
   </div>
   <span class="badge" id="badge">1.00</span>
 </div>
 
-
+<!-- Only you see these: press D on the keyboard to show/hide them -->
 <div id="toolbar">
-  <button id="btnCam">Start camera</button>
-  <button id="btnPhotos">Add photos</button>
+  <button id="btnCam">Stop camera</button>
   <button id="btnSkel">Show hand dots</button>
-  <button id="btnClear">Clear photos</button>
-  <button id="btnHide">Hide buttons (T)</button>
+  <button id="btnNext">Next batch</button>
 </div>
-<input id="file" type="file" accept="image/*" multiple hidden>
-
 <div id="debug">loading…</div>
-<div id="drop">Drop photos here</div>
 
 <script type="module">
+// =========================================================
+// YOUR PHOTOS
+// 1. Make a folder called "photos" next to index.html
+// 2. Put your pictures in it (JPG or PNG)
+// 3. List their file names below, in the order you want them shown.
+//    Every 8 photos is one batch: photos 1–8 show first, then 9–16, and so on.
+//    After the last batch it starts again from the beginning.
+//    File names must match EXACTLY, including capitals (.JPG is not .jpg).
+// =========================================================
+const PHOTOS = [
+  // "photos/1.jpg",
+  // "photos/2.jpg",
+  // "photos/3.jpg",
+];
+
 // =========================================================
 // SETTINGS: tweak these while testing
 // =========================================================
 const CFG = {
-  batch: 6,          // how many photos pop out per close→open gesture
-  maxPhotos: 28,     // older photos fade away beyond this
-  closeBelow: 1.30,  // "openness" below this = fist  (watch the debug bar to tune)
+  perBatch: 8,       // photos on screen at once
+  closeBelow: 1.30,  // "openness" below this = fist  (press D and watch the number to tune)
   openAbove: 1.65,   // "openness" above this = open hand
-  cooldownMs: 500,   // minimum gap between two pops
-  handLostMs: 1200,  // how long without a hand before photos settle ("Reveal")
-  parallaxX: 280,    // how far photos slide sideways with your hand (px)
-  parallaxY: 180,    // ...and up/down
+  cooldownMs: 700,   // minimum gap between two new batches
+  handLostMs: 800,   // how long without seeing a hand before it counts as gone
+  parallaxX: 70,     // how far photos slide sideways with your hand (px)
+  parallaxY: 45,     // ...and up/down
+  drift: 8,          // gentle floating movement (px)
   smooth: 0.12,      // 0–1, how quickly photos chase their target (higher = snappier)
 };
 
@@ -218,7 +224,7 @@ for (let i = 0; i < 16; i++) {
 }
 
 // =========================================================
-// Photo sources: your uploads, or placeholder pictures until then
+// Photo sources: your list, or placeholder pictures if the list is empty
 // =========================================================
 function makePlaceholder(i) {
   // Draws a simple pastel "photo" on a canvas so the page works before you add real ones.
@@ -239,65 +245,69 @@ function makePlaceholder(i) {
   g.fillText("photo " + (i + 1), 16, 36);
   return c.toDataURL("image/jpeg", 0.85);
 }
-const placeholders = Array.from({ length: 12 }, (_, i) => makePlaceholder(i));
-let userImages = [];  // filled when you pick photos
-let nextImg = 0;
-const pool = () => (userImages.length ? userImages : placeholders);
-function takeImage() { const p = pool(); const src = p[nextImg % p.length]; nextImg++; return src; }
+const placeholders = Array.from({ length: 16 }, (_, i) => makePlaceholder(i));
+const pool = PHOTOS.length ? PHOTOS : placeholders;
+let batchNo = 0;
+
+// The photos for batch number n (wraps around at the end of the list)
+function batchSources(n) {
+  const out = [];
+  for (let i = 0; i < CFG.perBatch; i++) out.push(pool[(n * CFG.perBatch + i) % pool.length]);
+  return out;
+}
+// Start downloading the next batch early so it appears instantly
+function preload(n) { batchSources(n).forEach((src) => { new Image().src = src; }); }
+
+// =========================================================
+// The circle of 8 spots
+// =========================================================
+function camRect() { return camCard.getBoundingClientRect(); }
+
+// Where spot number i (0–7) sits on screen: an oval around the camera,
+// sized so photos clear the camera but stay on screen.
+function slotPos(i, n, W, H, r, pw, ph) {
+  const cx = r.left + r.width / 2, cy = r.top + r.height / 2;
+  let rx = (r.width / 2 + pw / 2 + 30) * 1.35;
+  let ry = r.height / 2 + ph / 2 + 24;
+  rx = Math.min(rx, W / 2 - pw / 2 - 12);
+  ry = Math.min(ry, H / 2 - ph / 2 - 12);
+  const ang = -Math.PI / 2 + (i / n) * Math.PI * 2 + Math.PI / n; // evenly spaced, none straight above/below
+  return { x: cx + Math.cos(ang) * rx, y: cy + Math.sin(ang) * ry };
+}
 
 // =========================================================
 // Photo objects
 // =========================================================
-const photos = []; // each: { el, x, y, fx, fy, depth, rot, pop, op, dying, sp, ph }
+let photos = [];   // the current batch: { el, x, y, slot, rot, depth, pop, delay, sp, ph }
+let leaving = [];  // the previous batch, shrinking away
 
-function camRect() { return camCard.getBoundingClientRect(); }
-
-// A random "home" spot somewhere on screen that isn't on top of the camera or text.
-function randomHome() {
-  const W = innerWidth, H = innerHeight, r = camRect();
-  for (let k = 0; k < 40; k++) {
-    const x = rand(60, W - 60), y = rand(60, H - 70);
-    const hitsCam = x > r.left - 80 && x < r.right + 80 && y > r.top - 110 && y < r.bottom + 110;
-    if (!hitsCam) return { fx: x / W, fy: y / H };
-  }
-  return { fx: Math.random() < 0.5 ? 0.08 : 0.92, fy: rand(0.15, 0.85) };
-}
-
-function spawnPhotos(n, from) {
-  // "from" is the screen point the photos burst out of (your hand, or the camera centre)
+function showBatch(from) {
   const r = camRect();
   const start = from || { x: r.left + r.width / 2, y: r.top + r.height / 2 };
-  for (let i = 0; i < n; i++) {
+  const now = performance.now();
+
+  // old photos: shrink into the hand and fade out
+  photos.forEach((p) => { p.leaveFrom = now; leaving.push(p); });
+
+  // new photos: burst out of the hand, one after another
+  photos = batchSources(batchNo).map((src, i) => {
     const el = document.createElement("div");
     el.className = "ph";
     const img = new Image();
-    img.src = takeImage();
+    img.onerror = () => { img.src = placeholders[i]; };  // missing file? show a placeholder instead of a gap
+    img.src = src;
     img.draggable = false;
     el.appendChild(img);
+    el.style.opacity = 0;
     layer.appendChild(el);
-    const depth = rand(0.3, 1);
-    photos.push({
-      el, x: start.x, y: start.y, ...randomHome(),
-      depth, rot: rand(-10, 10), pop: 0, op: 1, dying: false,
-      sp: rand(0.25, 0.6), ph: rand(0, 6.28),
-    });
-    el.style.zIndex = Math.round(depth * 100);
-  }
-  // too many? fade out the oldest
-  const alive = photos.filter((p) => !p.dying);
-  for (let i = 0; i < alive.length - CFG.maxPhotos; i++) alive[i].dying = true;
-}
-
-// Neat arrangement used when no hand is visible ("Reveal"):
-// columns of 3 photos on the left and right of the camera, filling outward.
-function settledPos(i, W, H, r) {
-  const side = i % 2 ? 1 : -1;          // alternate right / left
-  const k = Math.floor(i / 2);
-  const col = Math.floor(k / 3), slot = k % 3;
-  const cx = r.left + r.width / 2, cy = r.top + r.height / 2;
-  const dx = Math.min(W / 2 - 70, r.width / 2 + 95 + col * 150);
-  const dy = (slot - 1) * Math.min(r.height * 0.62, H * 0.3);
-  return { x: cx + side * dx, y: cy + dy + (col % 2) * 30 };
+    return {
+      el, x: start.x, y: start.y, slot: i,
+      rot: rand(-8, 8), depth: rand(0.5, 1), pop: 0,
+      delay: now + i * 70, sp: rand(0.3, 0.6), ph: rand(0, 6.28),
+    };
+  });
+  batchNo++;
+  preload(batchNo);
 }
 
 // =========================================================
@@ -315,12 +325,12 @@ let camActive = false;
 function updateGesture(openness, now) {
   hand.openness = openness;
   if (!hand.closed && openness < CFG.closeBelow) {
-    hand.closed = true;                                   // made a fist
+    hand.closed = true;                                   // made a fist → photos gather in
   } else if (hand.closed && openness > CFG.openAbove) {
-    hand.closed = false;                                  // opened again → pop!
+    hand.closed = false;                                  // opened again → brand new batch
     if (now - hand.lastPop > CFG.cooldownMs) {
       hand.lastPop = now;
-      spawnPhotos(CFG.batch, hand.screen);
+      showBatch(hand.screen);
     }
   }
 }
@@ -347,11 +357,23 @@ async function loadModel() {
   try { landmarker = await HandLandmarker.createFromOptions(vision, opts("GPU")); }
   catch { landmarker = await HandLandmarker.createFromOptions(vision, opts("CPU")); }
 }
+function drawSkeleton(lm) {
+  const W = overlay.width, H = overlay.height;
+  octx.lineWidth = 3; octx.strokeStyle = "rgba(255,255,255,.85)";
+  for (const { start, end } of HandLandmarker.HAND_CONNECTIONS) {
+    octx.beginPath();
+    octx.moveTo(lm[start].x * W, lm[start].y * H);
+    octx.lineTo(lm[end].x * W, lm[end].y * H);
+    octx.stroke();
+  }
+  octx.fillStyle = hand.closed ? "#ff6b9a" : "#7fd1ff";
+  for (const p of lm) { octx.beginPath(); octx.arc(p.x * W, p.y * H, 5, 0, Math.PI * 2); octx.fill(); }
+}
 
 async function startCamera() {
   const msg = $("#camMsg");
   try {
-    msg.textContent = "Asking for camera…";
+    msg.textContent = "Starting camera…";
     const stream = await navigator.mediaDevices.getUserMedia({
       video: { width: { ideal: 1280 }, height: { ideal: 720 }, facingMode: "user" }, audio: false,
     });
@@ -366,8 +388,7 @@ async function startCamera() {
     if (!landmarker) await loadModel();
   } catch (err) {
     console.error(err);
-    msg.textContent = "Couldn't start the camera: " + err.message +
-      ". Run this page from a local server (see notes) and allow camera access.";
+    msg.textContent = "Tap here and allow camera access to start ✋";
   }
 }
 
@@ -378,7 +399,7 @@ function stopCamera() {
   camActive = false;
   hand.present = false;
   octx.clearRect(0, 0, overlay.width, overlay.height);
-  $("#camMsg").textContent = "Camera off";
+  $("#camMsg").textContent = "Tap here to start the camera";
   $("#btnCam").textContent = "Start camera";
 }
 
@@ -400,7 +421,7 @@ function detect(now) {
   hand.present = true;
   hand.lastSeen = now;
 
-  // --- how big is it? (bigger = closer to the camera) used for "Zoom"
+  // --- how big is it? (bigger = closer to the camera) used for a little zoom
   hand.size = dist(lm[0], lm[9]);
 
   // --- how open is it? average fingertip→wrist distance, divided by palm length
@@ -412,21 +433,8 @@ function detect(now) {
   if (showSkeleton) drawSkeleton(lm);
 }
 
-function drawSkeleton(lm) {
-  const W = overlay.width, H = overlay.height;
-  octx.lineWidth = 3; octx.strokeStyle = "rgba(255,255,255,.85)";
-  for (const { start, end } of HandLandmarker.HAND_CONNECTIONS) {
-    octx.beginPath();
-    octx.moveTo(lm[start].x * W, lm[start].y * H);
-    octx.lineTo(lm[end].x * W, lm[end].y * H);
-    octx.stroke();
-  }
-  octx.fillStyle = hand.closed ? "#ff6b9a" : "#7fd1ff";
-  for (const p of lm) { octx.beginPath(); octx.arc(p.x * W, p.y * H, 5, 0, Math.PI * 2); octx.fill(); }
-}
-
 // =========================================================
-// Mouse fallback (for testing without a camera)
+// Mouse fallback (works when the camera is off): click and release = new batch
 // =========================================================
 addEventListener("pointermove", (e) => {
   if (camActive) return;
@@ -435,24 +443,21 @@ addEventListener("pointermove", (e) => {
   hand.nx = e.clientX / innerWidth; hand.ny = e.clientY / innerHeight;
 });
 addEventListener("pointerdown", (e) => {
-  if (camActive || e.target.closest("#toolbar")) return;
+  if (camActive || e.target.closest("#toolbar, #camCard")) return;
   updateGesture(0.5, performance.now());     // pretend: fist
 });
 addEventListener("pointerup", (e) => {
-  if (camActive || e.target.closest("#toolbar")) return;
-  updateGesture(2.0, performance.now());     // pretend: open hand → pop
+  if (camActive || e.target.closest("#toolbar, #camCard")) return;
+  updateGesture(2.0, performance.now());     // pretend: open hand → new batch
 });
 addEventListener("keydown", (e) => {
-  if (document.activeElement.isContentEditable) return;
-  if (e.code === "Space") { e.preventDefault(); spawnPhotos(CFG.batch, hand.present ? hand.screen : null); }
-  if (e.key === "t" || e.key === "T") toggleUI();
-  if (e.key === "h" || e.key === "H") toggleSkeleton();
+  if (e.key === "d" || e.key === "D") document.body.classList.toggle("dev");
 });
 
 // =========================================================
 // Animation loop: runs ~60 times a second
 // =========================================================
-let zoom = 1, infinity = 0, reveal = 1, gather = 0, lastT = performance.now();
+let zoom = 1, follow = 0, gather = 0, lastT = performance.now();
 
 function frame(now) {
   const dt = Math.min(50, now - lastT); lastT = now;
@@ -460,99 +465,73 @@ function frame(now) {
 
   detect(now);
 
-  // Is a hand around right now?
   const handHere = hand.present && now - hand.lastSeen < CFG.handLostMs;
-  if (!handHere) hand.present = false;
+  if (!handHere) { hand.present = false; hand.closed = false; }
 
-  // The three "stage" values shown in the debug bar, each eased smoothly
-  infinity = lerp(infinity, handHere ? 1 : 0, k * 0.5);          // photos floating & following
-  reveal   = lerp(reveal,   handHere ? 0 : 1, k * 0.4);          // neat layout
-  gather   = lerp(gather,   handHere && hand.closed ? 1 : 0, k); // pulled toward your fist
-  const zoomTarget = camActive && handHere ? 0.9 + clamp((hand.size - 0.1) / 0.2) * 0.35 : 1;
+  follow = lerp(follow, handHere ? 1 : 0, k * 0.5);              // photos lean with your hand
+  gather = lerp(gather, handHere && hand.closed ? 1 : 0, k);     // pulled toward your fist
+  const zoomTarget = camActive && handHere ? 0.95 + clamp((hand.size - 0.1) / 0.2) * 0.15 : 1;
   zoom = lerp(zoom, zoomTarget, k * 0.5);
   layer.style.transform = `scale(${zoom})`;
 
   const W = innerWidth, H = innerHeight, r = camRect(), t = now / 1000;
-  let liveIndex = 0;
+  const sample = photos[0] || leaving[0];
+  const pw = sample ? sample.el.offsetWidth : 130, ph = sample ? sample.el.offsetHeight : 180;
 
-  for (let i = photos.length - 1; i >= 0; i--) {
-    const p = photos[i];
-    if (p.dying) {
-      p.op -= dt / 450;
-      if (p.op <= 0) { p.el.remove(); photos.splice(i, 1); continue; }
-    }
-  }
-
+  // current batch: sit in its circle spot, lean with the hand, pull in on a fist
   photos.forEach((p) => {
-    // 1) floating home position + gentle drifting
-    let x = p.fx * W + Math.sin(t * p.sp + p.ph) * 16 * infinity;
-    let y = p.fy * H + Math.cos(t * p.sp * 0.8 + p.ph) * 12 * infinity;
-    // 2) parallax: closer photos (bigger depth) move more with your hand
-    x += (hand.nx - 0.5) * p.depth * CFG.parallaxX * infinity;
-    y += (hand.ny - 0.5) * p.depth * CFG.parallaxY * infinity;
-    // 3) fist: pull photos toward the hand
-    x = lerp(x, hand.screen.x, gather * 0.5);
-    y = lerp(y, hand.screen.y, gather * 0.5);
-    // 4) no hand: blend into the neat layout
-    if (!p.dying) {
-      const s = settledPos(liveIndex++, W, H, r);
-      x = lerp(x, s.x, reveal); y = lerp(y, s.y, reveal);
-    }
-    // chase the target smoothly
+    if (now < p.delay) return;                 // waiting its turn to pop out
+    const s = slotPos(p.slot, CFG.perBatch, W, H, r, pw, ph);
+    let x = s.x + Math.sin(t * p.sp + p.ph) * CFG.drift;
+    let y = s.y + Math.cos(t * p.sp * 0.8 + p.ph) * CFG.drift;
+    x += (hand.nx - 0.5) * p.depth * CFG.parallaxX * follow;
+    y += (hand.ny - 0.5) * p.depth * CFG.parallaxY * follow;
+    x = lerp(x, hand.screen.x, gather * 0.45);
+    y = lerp(y, hand.screen.y, gather * 0.45);
     p.x = lerp(p.x, x, k);
     p.y = lerp(p.y, y, k);
-    p.pop = lerp(p.pop, 1, k * 0.8);
-    const scale = (0.75 + p.depth * 0.45) * p.pop * lerp(1, 0.85, reveal);
-    const rot = p.rot * lerp(1, 0.4, reveal);
-    p.el.style.transform = `translate(${p.x}px, ${p.y}px) translate(-50%, -50%) rotate(${rot}deg) scale(${scale})`;
-    p.el.style.opacity = p.op;
+    p.pop = lerp(p.pop, 1, k * 0.9);
+    const scale = p.pop * lerp(1, 0.8, gather);
+    p.el.style.transform = `translate(${p.x}px, ${p.y}px) translate(-50%, -50%) rotate(${p.rot}deg) scale(${scale})`;
+    p.el.style.opacity = Math.min(1, p.pop * 1.5);
+  });
+
+  // previous batch: shrink toward the hand and fade, then delete
+  leaving = leaving.filter((p) => {
+    const age = (now - p.leaveFrom) / 450;
+    if (age >= 1) { p.el.remove(); return false; }
+    p.x = lerp(p.x, hand.screen.x, k);
+    p.y = lerp(p.y, hand.screen.y, k);
+    p.el.style.transform = `translate(${p.x}px, ${p.y}px) translate(-50%, -50%) rotate(${p.rot}deg) scale(${(1 - age) * 0.8})`;
+    p.el.style.opacity = 1 - age;
+    return true;
   });
 
   $("#badge").textContent = zoom.toFixed(2);
-  const state = !hand.present ? "no hand" : hand.closed ? "closed ✊" : "open ✋";
+  const state = !handHere ? "no hand" : hand.closed ? "closed ✊" : "open ✋";
   debugEl.textContent =
-    `Zoom ${Math.round(zoom * 100)}% · Infinity ${Math.round(infinity * 100)}% · Reveal ${Math.round(reveal * 100)}%` +
-    ` · ${state} · openness ${hand.openness.toFixed(2)} · ${camActive ? "camera" : "mouse"}`;
+    `batch ${batchNo} · ${state} · openness ${hand.openness.toFixed(2)} · zoom ${Math.round(zoom * 100)}% · ` +
+    `${camActive ? "camera" : "mouse"} · ${PHOTOS.length ? PHOTOS.length + " photos" : "placeholders"}`;
 
   requestAnimationFrame(frame);
 }
 
 // =========================================================
-// Buttons, file picking, drag & drop
+// Buttons
 // =========================================================
+$("#camInner").onclick = () => { if (!camActive) startCamera(); };
 $("#btnCam").onclick = () => (camActive ? stopCamera() : startCamera());
-$("#btnPhotos").onclick = () => $("#file").click();
-$("#btnClear").onclick = () => photos.forEach((p) => (p.dying = true));
-$("#btnSkel").onclick = toggleSkeleton;
-$("#btnHide").onclick = toggleUI;
-function toggleSkeleton() {
+$("#btnNext").onclick = () => showBatch(null);
+$("#btnSkel").onclick = () => {
   showSkeleton = !showSkeleton;
   $("#btnSkel").textContent = showSkeleton ? "Hide hand dots" : "Show hand dots";
   if (!showSkeleton) octx.clearRect(0, 0, overlay.width, overlay.height);
-}
-function toggleUI() {
-  $("#toolbar").classList.toggle("hidden");
-  const hidden = $("#toolbar").classList.contains("hidden");
-  debugEl.style.opacity = hidden ? 0 : 1;
-}
-
-function useFiles(files) {
-  const imgs = [...files].filter((f) => f.type.startsWith("image/"));
-  if (!imgs.length) return;
-  userImages = imgs.map((f) => URL.createObjectURL(f));
-  nextImg = 0;
-  photos.forEach((p) => (p.dying = true));
-  spawnPhotos(Math.min(12, userImages.length), null);
-}
-$("#file").onchange = (e) => useFiles(e.target.files);
-addEventListener("dragover", (e) => { e.preventDefault(); $("#drop").style.display = "grid"; });
-addEventListener("dragleave", (e) => { if (!e.relatedTarget) $("#drop").style.display = "none"; });
-addEventListener("drop", (e) => { e.preventDefault(); $("#drop").style.display = "none"; useFiles(e.dataTransfer.files); });
+};
 
 // Go!
-spawnPhotos(10, null);
+showBatch(null);
 requestAnimationFrame(frame);
-startCamera();   // tries straight away; if the browser blocks it, use the button
+startCamera();
 </script>
 </body>
 </html>
