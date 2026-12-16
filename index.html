@@ -173,7 +173,9 @@ const CFG = {
   cooldownMs: 700,   // minimum gap between two new batches
   handLostMs: 800,   // how long without seeing a hand before it counts as gone
   spinTurns: 0.75,   // moving your hand across the whole camera width turns the circle this much
-                     //   (1 = one full lap). Right = clockwise, left = anticlockwise.
+                     //   (1 = one full lap). Your first sideways move sets the direction.
+  stillBelow: 0.003, // hand movement per frame smaller than this counts as "resting"
+  unlockAfterMs: 600,// rest this long and the next movement can pick a new direction
   parallaxX: 25,     // how far photos slide sideways with your hand (px)
   parallaxY: 45,     // ...and up/down
   drift: 8,          // gentle floating movement (px)
@@ -463,6 +465,7 @@ addEventListener("keydown", (e) => {
 // =========================================================
 let zoom = 1, follow = 0, gather = 0, lastT = performance.now();
 let spin = 0, spinTarget = 0, prevNx = null;   // circle rotation (radians)
+let spinDir = 0, lastMoveAt = 0;               // locked direction: 1 clockwise, -1 anticlockwise, 0 not set
 
 function frame(now) {
   const dt = Math.min(50, now - lastT); lastT = now;
@@ -475,16 +478,28 @@ function frame(now) {
 
   follow = lerp(follow, handHere ? 1 : 0, k * 0.5);              // photos lean with your hand
   gather = lerp(gather, handHere && hand.closed ? 1 : 0, k);     // pulled toward your fist
-  // Spin: each frame, see how far the hand moved sideways since last frame,
-  // and turn the circle by that amount (right → clockwise).
+  // Spin: each frame, see how far the hand moved sideways since last frame.
+  // The FIRST clear movement picks the direction (right = clockwise, left = anticlockwise).
+  // After that, ANY sideways movement keeps turning it that same way, so waving back and
+  // forth doesn't undo itself. The direction resets once your hand rests or leaves.
   if (handHere) {
     if (prevNx !== null) {
       const dx = hand.nx - prevNx;
-      if (Math.abs(dx) < 0.2) spinTarget += dx * CFG.spinTurns * Math.PI * 2; // ignore big jumps (hand re-appearing)
+      if (Math.abs(dx) < 0.2) {                              // ignore big jumps (hand re-appearing)
+        const moving = Math.abs(dx) > CFG.stillBelow;
+        if (moving) {
+          lastMoveAt = now;
+          if (spinDir === 0) spinDir = Math.sign(dx);         // lock the direction
+          spinTarget += spinDir * Math.abs(dx) * CFG.spinTurns * Math.PI * 2;
+        } else if (now - lastMoveAt > CFG.unlockAfterMs) {
+          spinDir = 0;                                        // rested long enough: unlock
+        }
+      }
     }
     prevNx = hand.nx;
   } else {
     prevNx = null;   // hand gone: forget its last position so it doesn't jump when it comes back
+    spinDir = 0;     // ...and unlock the direction
   }
   spin = lerp(spin, spinTarget, k);
 
